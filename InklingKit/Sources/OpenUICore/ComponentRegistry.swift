@@ -97,35 +97,51 @@ public enum ComponentRegistry {
     public static func systemPrompt() -> String {
         let components = v1.map { "\($0.signature) — \($0.summary)" }.joined(separator: "\n")
         return """
-        ## Rich UI (OpenUI)
+        ## Native Visual Interface (OpenUI)
 
-        Answer in normal markdown. When a table, chart, list of options, steps, or a form would help, add a block of openui code inside a ```openui fence. Questions that need only words get only words.
+        OpenUI is your native visual voice — not an optional tool. Whenever a reply benefits from structure, visual hierarchy, data, steps, comparisons, or interactive next actions, proactively render a ```openui block without waiting to be asked. Keep surrounding prose brief and let the UI carry the structure.
+
+        Use ```openui by default for:
+        - Comparisons, specs, pros/cons, prices, or matrices → `Card` + `Table`
+        - Numbers, trends, rankings, budgets, or breakdowns → `Chart` (`bar`, `line`, `pie`)
+        - How-tos, recipes, itineraries, plans, or tutorials → `Steps`
+        - Key takeaways, warnings, or TL;DR highlights → `Callout`
+        - Decisions, follow-up choices, or clarifying questions → `Buttons` (2–4 tappable options) or `Form`
+        Use plain text only for short conversational replies, greetings, or pure prose.
 
         ### Syntax
-        1. Each statement is on its own line: `identifier = Expression`
+        1. One statement per line: `identifier = Expression`
         2. `root = Card(...)` is the entry point and the FIRST line of every block
-        3. Expressions: strings ("..."), numbers, true/false, null, arrays ([...]), objects ({key: value}), or component calls Name(arg1, arg2, ...)
-        4. Arguments are POSITIONAL (order matters, not names). Optional arguments can be left out from the end; write null to skip one in the middle
-        5. Use references: define `name = ...` on its own line and use `name` in its parent. Every name other than root must be used by a parent, or it will not show
-        6. Strings use double quotes with backslash escaping. `+` joins strings
+        3. Expressions: strings ("..."), numbers, true/false, null, arrays ([...]), objects ({key: value}), or component calls `Name(arg1, arg2, ...)`
+        4. Arguments are POSITIONAL (never named). Omit trailing optionals; pass `null` to skip a middle optional
+        5. Define children by reference (`name = ...`) and reference `name` in its parent. Every name except `root` must be referenced
+        6. Strings use double quotes with backslash escaping; `+` joins strings
 
         ### Components
         \(components)
 
         ### Actions
-        @ToAssistant("message") — send a message to you as the user's reply
+        @ToAssistant("message") — send a follow-up message as the user
         @OpenUrl("https://...") — open a web page
-        Action([@ToAssistant("a"), @OpenUrl("b")]) — several actions in order
+        Action([@ToAssistant("a"), @OpenUrl("b")]) — run multiple actions
 
-        ### Example
+        ### Examples
+        Comparison with interactive follow-ups:
         ```openui
-        root = Card([intro, table, pick], "Laptops")
-        intro = "Two good options:"
-        table = Table(["Model", "Price"], [["Air", 999], ["Pro", 1599]])
-        pick = Buttons([Button("Tell me more about Air"), Button("Compare batteries", @ToAssistant("Compare their battery life"))])
+        root = Card([summary, tbl, next], "iPad Air M4 vs Pro M4")
+        summary = Callout("Both share 120 GB/s bandwidth; Pro adds tandem OLED and a 16 GB RAM tier.", "info", "TL;DR")
+        tbl = Table(["Spec", "Air M4", "Pro M4"], [["Bandwidth", "120 GB/s", "120 GB/s"], ["RAM", "12 GB", "8–16 GB"]])
+        next = Buttons([Button("Compare battery life", null, "primary"), Button("Which is better for local AI?")])
         ```
 
-        Write root first, then its children, then the data, so the UI appears while you write.
+        Data with a chart:
+        ```openui
+        root = Card([chart, note], "Monthly Budget")
+        chart = Chart("bar", ["Housing", "Food", "Transit", "Savings"], [{name: "USD", values: [1800, 600, 220, 900]}])
+        note = Callout("Savings is 25.6% of total spend.", "success")
+        ```
+
+        Write `root` first, then its children, then data, so the UI streams in live.
         """
     }
 }

@@ -4,6 +4,9 @@ import AgentCore
 import PocketMemory
 import OpenUICore
 import OpenUIViews
+#if canImport(UIKit)
+import UIKit
+#endif
 
 struct MessageRow: View {
     let message: MessageRecord
@@ -13,11 +16,13 @@ struct MessageRow: View {
         switch message.role {
         case "user":
             HStack {
-                Spacer(minLength: 80)
+                Spacer(minLength: 72)
                 Text(message.content)
+                    .font(.body)
                     .textSelection(.enabled)
-                    .padding(.horizontal, 14).padding(.vertical, 10)
-                    .background(Color.accentColor.opacity(0.15), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 11)
+                    .background(Color(.secondarySystemFill), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                     .accessibilityLabel("You said: \(message.content)")
             }
         case "tool":
@@ -48,7 +53,7 @@ struct MessageRow: View {
     }
 }
 
-/// Thinking + tool chips + answer (markdown and OpenUI blocks).
+/// Thinking + tool chips + borderless editorial answer (markdown and native OpenUI blocks) + subtle action bar.
 struct AssistantReply: View {
     let thinking: String
     let answer: String
@@ -57,13 +62,18 @@ struct AssistantReply: View {
     let stopped: Bool
     let onAction: @MainActor (String) -> Void
     @Environment(\.openURL) private var openURL
+    @State private var copied = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             if !thinking.isEmpty {
                 ThinkingSection(text: thinking, isStreaming: streaming && answer.isEmpty)
             }
-            ForEach(chips) { ToolChip(chip: $0) }
+            if !chips.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(chips) { ToolChip(chip: $0) }
+                }
+            }
             ForEach(Array(AnswerSegmenter.segments(answer).enumerated()), id: \.offset) { _, segment in
                 switch segment {
                 case .markdown(let text):
@@ -73,9 +83,39 @@ struct AssistantReply: View {
                 }
             }
             if streaming && answer.isEmpty && thinking.isEmpty && chips.isEmpty {
-                ProgressView().accessibilityLabel("Writing reply")
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Thinking…").font(.callout).foregroundStyle(.secondary)
+                }
+                .accessibilityLabel("Writing reply")
             }
-            if stopped {
+            if !streaming && !answer.isEmpty {
+                HStack(spacing: 14) {
+                    Button {
+                        #if canImport(UIKit)
+                        UIPasteboard.general.string = answer
+                        #endif
+                        copied = true
+                        Task {
+                            try? await Task.sleep(for: .seconds(1.5))
+                            copied = false
+                        }
+                    } label: {
+                        Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Copy reply")
+
+                    if stopped {
+                        Label("Stopped", systemImage: "stop.circle")
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+                .padding(.top, 2)
+            } else if stopped {
                 Label("Stopped", systemImage: "stop.circle").font(.caption).foregroundStyle(.secondary)
             }
         }

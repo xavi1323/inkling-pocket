@@ -29,9 +29,9 @@ struct ActionButton: View {
         }
         .accessibilityHint("Sends a reply")
         if node.string("style") == "primary" {
-            button.buttonStyle(.borderedProminent)
+            button.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.small)
         } else {
-            button.buttonStyle(.bordered)
+            button.buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.small)
         }
     }
 }

@@ -7,7 +7,7 @@ public enum AnswerSegment: Equatable, Sendable {
 }
 
 public enum AnswerSegmenter {
-    static let tags: Set<String> = ["openui", "openui-lang"]
+    static let tags: Set<String> = ["openui", "openui-lang", "ui"]
 
     /// Splits a model answer into markdown and ```openui fenced programs (an unterminated block runs to the end).
     public static func segments(_ text: String) -> [AnswerSegment] {
