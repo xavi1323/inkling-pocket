@@ -55,7 +55,7 @@ extension TurboPath: ChainedDraft {
     /// the subsequent exact verification pass still runs full top-8 so output is 100% exact.
     public func propose(after token: Int32, count: Int, cache: [LayerVisitCache]) -> [Int32] {
         guard !base.expertCaches.isEmpty else { return TokenGenerator.stepDraft(self, after: token, count: count, cache: cache) }
-        base.setTurboRunK(4)
+        base.setTurboRunK(3)
         defer { base.setTurboRunK(nil) }
         base.turboBoundary()
         var t = MLXArray([token]).reshaped([1, 1])

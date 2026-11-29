@@ -113,7 +113,7 @@ public final class TokenGenerator {
     /// Asked before each token is picked; a non-nil token is used instead of sampling (the thinking cap closing a
     /// thought). It sees the tokens handed out so far through `onToken`.
     public var forcedToken: (() -> Int32?)?
-    public var maxDraft = 8
+    public var maxDraft = 12
     /// How far back prompt lookup searches for the last tokens.
     static let lookupWindow = 4096
 
