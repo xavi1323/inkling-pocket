@@ -68,10 +68,10 @@ import Metal
                                    gateCap: 1, upCap: 1)
         #expect(fused.supports(8, inputs: 24, bits: [3]))
         #expect(fused.supports(32, inputs: 256, bits: [4, 4]))
-        #expect(!fused.supports(32, inputs: 256, bits: [8]))   // 32 bytes: wider than one load
-        #expect(fused.supports(16, inputs: 256, bits: [8]))
-        #expect(!fused.supports(16, inputs: 24, bits: [4]))    // not whole steps
-        #expect(!fused.supports(16, inputs: 256, bits: [4, 8])) // gate and up differ
-        #expect(!fused.supports(16, inputs: 256, bits: [3]))
+        #expect(fused.supports(32, inputs: 256, bits: [8]))
+        #expect(fused.supports(32, inputs: 256, bits: [2, 3]))   // mixed 2/3-bit vectorized
+        #expect(!fused.supports(16, inputs: 24, bits: [4]))    // not whole 32-value steps
+        #expect(fused.supports(16, inputs: 256, bits: [4, 8])) // mixed widths supported
+        #expect(fused.supports(16, inputs: 256, bits: [3]))    // 3-bit vectorized supported
     }
 }

@@ -52,11 +52,12 @@ final class FusedMoEDecode {
         let d = down.weight.dim(1), i = gate.weight.dim(1)
         let k = k ?? (ids.dim(0) / max(l, 1))
         let v = supportsVector32(inputs: d, bits: [gate.bits, up.bits], groups: [gate.groupSize, up.groupSize]) ? 32 : 8
+        let nr = i % 4 == 0 ? 4 : 1
         return Self.gateUpKernel(
             [x, ids, gate.weight, gate.scales!, gate.biases!, up.weight, up.scales!, up.biases!, caps],
             template: [("T", x.dtype), ("D", d), ("I", i), ("K", k), ("GB", gate.bits), ("GG", gate.groupSize),
-                       ("UB", up.bits), ("UG", up.groupSize), ("V", v)],
-            grid: (32 * i, l * k, 1), threadGroup: (launch.threads, 1, 1),
+                       ("UB", up.bits), ("UG", up.groupSize), ("V", v), ("NR", nr)],
+            grid: (32 * (i / nr), l * k, 1), threadGroup: (launch.threads, 1, 1),
             outputShapes: [[l * k * i]], outputDTypes: [x.dtype])[0]
         #else
         fatalError("Metal kernels need an Apple GPU")
@@ -69,10 +70,11 @@ final class FusedMoEDecode {
         let d = down.weight.dim(1), i = gate.weight.dim(1)
         let k = k ?? (ids.dim(0) / max(l, 1))
         let v = supportsVector32(inputs: i, bits: [down.bits], groups: [down.groupSize]) ? 32 : 8
+        let nr = d % 4 == 0 ? 4 : 1
         return Self.downKernel(
             [h, ids, w, down.weight, down.scales!, down.biases!],
-            template: [("T", h.dtype), ("D", d), ("I", i), ("K", k), ("DB", down.bits), ("DG", down.groupSize), ("V", v)],
-            grid: (32 * d, l, 1), threadGroup: (launch.threads, 1, 1),
+            template: [("T", h.dtype), ("D", d), ("I", i), ("K", k), ("DB", down.bits), ("DG", down.groupSize), ("V", v), ("NR", nr)],
+            grid: (32 * (d / nr), l, 1), threadGroup: (launch.threads, 1, 1),
             outputShapes: [[l * d]], outputDTypes: [h.dtype])[0]
         #else
         fatalError("Metal kernels need an Apple GPU")
