@@ -51,8 +51,12 @@ public final class TurboPath: CausalLM {
 /// feeds the next step without being read back, so there is one wait per run instead of one per token (Strata
 /// queues a token's whole work up front the same way). Misses are counted and read in after the run.
 extension TurboPath: ChainedDraft {
+    /// Drafts with top-4 resident experts (half the MoE weight reads = ~2× faster drafting);
+    /// the subsequent exact verification pass still runs full top-8 so output is 100% exact.
     public func propose(after token: Int32, count: Int, cache: [LayerVisitCache]) -> [Int32] {
         guard !base.expertCaches.isEmpty else { return TokenGenerator.stepDraft(self, after: token, count: count, cache: cache) }
+        base.setTurboRunK(4)
+        defer { base.setTurboRunK(nil) }
         base.turboBoundary()
         var t = MLXArray([token]).reshaped([1, 1])
         var out: [MLXArray] = []

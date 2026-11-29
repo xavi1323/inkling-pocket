@@ -103,20 +103,28 @@ public final class Inkling2LanguageModel: CausalLM {
         turboBoundary(tables: false)
     }
 
+    /// Turbo: set how many experts run per visit during turbo steps (nil = full topK).
+    func setTurboRunK(_ k: Int?) {
+        for l in model.layers { l.moe.turboRunK = k }
+    }
+
     /// Turbo, between tokens (no GPU work in flight): reads the last token's routing, counts uses, starts reading the
     /// experts it missed, then gives every streamed layer its table for the next token.
     func turboBoundary(tables: Bool = true) {
         let moes = model.layers.map(\.moe).filter { $0.cache != nil }
-        var slices: [(moe: SparseMoE, count: Int)] = []
+        var slices: [(moe: SparseMoE, entries: [(wantedLen: Int, usedLen: Int)])] = []
         var flatArrays: [MLXArray] = []
         for moe in moes {
-            let n = moe.turboRoutes.count
-            if n > 0 {
-                slices.append((moe, n))
+            if !moe.turboRoutes.isEmpty {
+                var entries: [(Int, Int)] = []
                 for r in moe.turboRoutes {
-                    flatArrays.append(r.wanted.reshaped([-1]).asType(.uint32))
-                    flatArrays.append(r.used.reshaped([-1]).asType(.uint32))
+                    let w = r.wanted.reshaped([-1]).asType(.uint32)
+                    let u = r.used.reshaped([-1]).asType(.uint32)
+                    entries.append((w.size, u.size))
+                    flatArrays.append(w)
+                    flatArrays.append(u)
                 }
+                slices.append((moe, entries))
             }
             moe.turboRoutes = []
             moe.turboMisses = []
@@ -131,16 +139,13 @@ public final class Inkling2LanguageModel: CausalLM {
         }
         var cursor = 0
         var byMoe: [ObjectIdentifier: (wanted: [Int], used: [Int])] = [:]
-        for (moe, count) in slices {
-            let k = moe.topK
+        for (moe, entries) in slices {
             var wanted: [Int] = [], used: [Int] = []
-            wanted.reserveCapacity(count * k)
-            used.reserveCapacity(count * k)
-            for _ in 0..<count {
-                for j in 0..<k { wanted.append(Int(allValues[cursor + j])) }
-                cursor += k
-                for j in 0..<k { used.append(Int(allValues[cursor + j])) }
-                cursor += k
+            for (wl, ul) in entries {
+                for j in 0..<wl { wanted.append(Int(allValues[cursor + j])) }
+                cursor += wl
+                for j in 0..<ul { used.append(Int(allValues[cursor + j])) }
+                cursor += ul
             }
             byMoe[ObjectIdentifier(moe)] = (wanted, used)
         }

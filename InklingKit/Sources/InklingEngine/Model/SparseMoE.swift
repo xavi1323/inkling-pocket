@@ -106,6 +106,8 @@ final class SparseMoE {
 
     /// Turbo: this token's expert table (`ExpertCache.turboTable` as arrays), set between tokens; nil = exact.
     var turboTable: (slots: MLXArray, ready: MLXArray)?
+    /// Turbo: how many experts to run during turbo steps (4 during speculative drafting for 2× faster draft, topK otherwise).
+    var turboRunK: Int?
     /// Turbo: (wanted, used) experts of each visit this token, read back between tokens.
     var turboRoutes: [(wanted: MLXArray, used: MLXArray)] = []
     /// Turbo: share of each visit's routing weight that went to swapped experts this token ([1] each).
@@ -114,12 +116,12 @@ final class SparseMoE {
     /// Turbo router: [wanted ids, used ids, their slots, weights, missed share]. Experts not ready are replaced by the
     /// best ready ones; weights are renormalised over what runs (a missing expert gets weight 0). Missed share: the
     /// part of the wanted experts' routing weight that was not ready.
-    func turboRoute(_ a: [MLXArray]) -> [MLXArray] {
+    func turboRoute(_ a: [MLXArray], runK: Int) -> [MLXArray] {
         let (x, slots, ready) = (a[0], a[1], a[2])
         let scores = sigmoid(matmul(x.asType(.float32), gateFP32.T))
         let selection = scores + scoreBias
         let wanted = argPartition(-selection, kth: topK - 1, axis: -1)[.ellipsis, ..<topK]
-        let used = argPartition(-(selection + (ready - 1) * 1e9), kth: topK - 1, axis: -1)[.ellipsis, ..<topK]
+        let used = argPartition(-(selection + (ready - 1) * 1e9), kth: runK - 1, axis: -1)[.ellipsis, ..<runK]
         var weights = takeAlong(scores * ready, used, axis: -1)
         weights = weights / (weights.sum(axis: -1, keepDims: true) + 1e-20) * routeScale
         let want = takeAlong(scores, wanted, axis: -1)
@@ -127,8 +129,18 @@ final class SparseMoE {
         return [wanted, used, take(slots, used), weights, missed.reshaped([1])]
     }
 
-    private lazy var compiledTurbo: ([MLXArray]) -> [MLXArray] = compile(inputs: [], outputs: []) { [unowned self] a in
-        turboRoute(a)
+    private var compiledTurbo: (runK: Int, fn: ([MLXArray]) -> [MLXArray])?
+
+    private func runTurboRoute(_ a: [MLXArray], fast: Bool) -> [MLXArray] {
+        let runK = min(max(turboRunK ?? topK, 1), topK)
+        guard fast && Ops.useFused else { return turboRoute(a, runK: runK) }
+        if compiledTurbo?.runK != runK {
+            let k = runK
+            compiledTurbo = (k, compile(inputs: [], outputs: []) { [unowned self] inputs in
+                turboRoute(inputs, runK: k)
+            })
+        }
+        return compiledTurbo!.fn(a)
     }
 
     /// The router for this step: compiled for single tokens on the fast path.
@@ -139,6 +151,10 @@ final class SparseMoE {
     func activation(up: MLXArray, gate: MLXArray) -> MLXArray {
         let g = gate.asType(.float32), u = up.asType(.float32)
         return (tanh(g / gateCap) * gateCap * sigmoid(g) * tanh(u / upCap) * upCap).asType(gate.dtype)
+    }
+
+    private lazy var compiledActivation: (MLXArray, MLXArray) -> MLXArray = compile(inputs: [], outputs: []) { [unowned self] up, gate in
+        activation(up: up, gate: gate)
     }
 
     /// The MoE of the next layer visit (set by TextModel before each visit): its experts are read ahead.
@@ -155,7 +171,7 @@ final class SparseMoE {
         }
         if let table = turboTable, cache != nil, !ignoreRouting, x.dim(0) * x.dim(1) == 1 {
             let inputs = [x, table.slots, table.ready]
-            let r = fast && Ops.useFused ? compiledTurbo(inputs) : turboRoute(inputs)
+            let r = runTurboRoute(inputs, fast: fast)
             onRoute?(r[1])
             turboRoutes.append((r[0], r[1]))
             turboMisses.append(r[4])
@@ -275,10 +291,8 @@ final class SparseMoE {
     /// Routed experts' weighted sum; `indices` address `gateProj`/`upProj`/`downProj` (experts, or slots when streaming).
     func experts(_ x: MLXArray, _ indices: MLXArray, _ weights: MLXArray, fast: Bool, keepFP32: Bool = false) -> MLXArray {
         let (b, length, d) = (x.dim(0), x.dim(1), x.dim(2))
-        if fast, b * length <= Self.smartMaxTokens, !keepFP32 {
-            return fused(x: x, expertIDs: indices, weights: weights).reshaped([b, length, d])
-        }
         let routes = indices.dim(-1)
+        let act = fast && Ops.useFused ? compiledActivation : activation
         let out: MLXArray
         if indices.size >= 64 {
             // Sort routes by expert so each expert's rows are contiguous (matches `_gather_sort`).
@@ -289,13 +303,13 @@ final class SparseMoE {
             let idx = take(flat, order, axis: 0)
             let up = upProj(rows, idx, sorted: true)
             let gate = gateProj(rows, idx, sorted: true)
-            let down = downProj(activation(up: up, gate: gate), idx, sorted: true)
+            let down = downProj(act(up, gate), idx, sorted: true)
             out = take(down, inverse, axis: 0).reshaped([b, length, routes, d])
         } else {
             let rows = x.expandedDimensions(axes: [-2, -3])
             let up = upProj(rows, indices, sorted: false)
             let gate = gateProj(rows, indices, sorted: false)
-            out = downProj(activation(up: up, gate: gate), indices, sorted: false).squeezed(axis: -2)
+            out = downProj(act(up, gate), indices, sorted: false).squeezed(axis: -2)
         }
         let sum = (out.asType(.float32) * weights.expandedDimensions(axis: -1)).sum(axis: -2)
         return keepFP32 ? sum : sum.asType(out.dtype)
