@@ -26,8 +26,8 @@ public final class TurboPath: CausalLM {
     nonisolated(unsafe) static var maxTokenMiss: Float = 2.0
     /// Refresh resident-expert tables and trigger background reads every N tokens (keeps GPU pipelined between boundaries).
     static let boundaryInterval = 4
-    /// Active experts per visit in direct TurboPath (5 of 8 cuts MoE bandwidth by 37.5% for 30+ tok/s in real chat).
-    static let directTurboK = 5
+    /// Active experts per visit in direct TurboPath (6 of 8 cuts MoE bandwidth by 25% while keeping output stable).
+    static let directTurboK = 6
     private var stepsSinceBoundary = 0
 
     private func run(_ tokens: MLXArray, cache: [LayerVisitCache]?, lastOnly: Bool) -> MLXArray {
