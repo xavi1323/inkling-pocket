@@ -173,10 +173,10 @@ public actor InklingGenerator: LanguageModel {
         mappedWeightBytes = mappedBytes
         self.expertSlots = expertSlots
         if path == .turbo, let lm = model as? Inkling2LanguageModel {
-            // Direct TurboPath: 1 pure-GPU forward pass per token (~20+ tok/s in real chat, zero flash stalls
-            // during a token; missed experts stream in the background between tokens).
+            // Direct TurboPath: 1 pure-GPU forward pass per token (top-5 resident experts, pipelined across
+            // 4-token bursts, zero flash stalls during a token; missed experts stream in the background).
             generator = TokenGenerator(model: TurboPath(lm, redo: false), eos: [tokenizer.eosID])
-            generator.pipelined = lm.expertCaches.isEmpty
+            generator.pipelined = true
             if !lm.expertCaches.isEmpty {
                 generator.exactStep = FastPath(lm)
             }
