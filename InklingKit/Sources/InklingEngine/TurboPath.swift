@@ -29,9 +29,12 @@ public final class TurboPath: CausalLM {
     /// Active experts per visit in direct TurboPath (6 of 8 cuts MoE bandwidth by 25% while keeping output stable).
     static let directTurboK = 6
     private var stepsSinceBoundary = 0
+    /// Last queued output; drained before `turboBoundary()` so pipelined GPU work never races with background slot reads.
+    private var pendingOut: MLXArray?
 
     private func run(_ tokens: MLXArray, cache: [LayerVisitCache]?, lastOnly: Bool) -> MLXArray {
         guard tokens.dim(1) == 1, !base.expertCaches.isEmpty else {
+            if let prev = pendingOut { eval(prev); pendingOut = nil }
             stepsSinceBoundary = 0
             base.setTurboRunK(nil)
             base.turboReset()
@@ -39,6 +42,7 @@ public final class TurboPath: CausalLM {
         }
         if !redo { base.setTurboRunK(Self.directTurboK) }
         if stepsSinceBoundary == 0 || stepsSinceBoundary >= Self.boundaryInterval {
+            if let prev = pendingOut { eval(prev); pendingOut = nil }
             base.turboBoundary()
             stepsSinceBoundary = 0
         }
@@ -46,8 +50,10 @@ public final class TurboPath: CausalLM {
         let visits = cache?.compactMap { $0 as? InklingVisitCache } ?? []
         let points = visits.map { $0.checkpoint() }
         let out = base(tokens, cache: cache, fast: true, compiled: true, lastOnly: lastOnly)
+        pendingOut = out
         guard redo, let missed = base.turboMissed() else { return out }
         eval(out, missed)
+        pendingOut = nil
         let m = missed.asArray(Float.self)
         let rewindable = visits.count == cache?.count && zip(visits, points).allSatisfy { $0.canRewind(to: $1) }
         guard m[0] > Self.maxVisitMiss || m[1] > Self.maxTokenMiss, rewindable else { return out }
