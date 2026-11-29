@@ -420,6 +420,12 @@ final class ExpertCache: @unchecked Sendable {
 
     /// Slots being read, and the read that fills each (a slot being read is never evicted).
     private var loading: [Int: DispatchGroup] = [:]
+    /// True once every expert 0..<experts is loaded into its own slot (slot == expert) with no reads in flight.
+    private var identityReady = false
+    var isIdentityResident: Bool {
+        guard slots == experts else { return false }
+        return queue.sync { identityReady }
+    }
 
     /// On `queue`: maps `experts` to slots, claiming the least-used free slots for missing ones (marked loading
     /// under `group`). A step (`counting`) may take a slot a read-ahead is still filling (it waits for that read
@@ -436,7 +442,18 @@ final class ExpertCache: @unchecked Sendable {
             let ua = expertIn[a].map { uses[$0] } ?? -1, ub = expertIn[b].map { uses[$0] } ?? -1
             return ua != ub ? ua < ub : lastUse[a] < lastUse[b]
         }
-        guard free.count >= missing.count else { return nil }
+        let pairs: [(Int, Int)]
+        if slots == self.experts {
+            var direct: [(Int, Int)] = []
+            for e in missing {
+                guard !avoiding.contains(e), counting || loading[e] == nil else { return nil }
+                direct.append((e, e))
+            }
+            pairs = direct
+        } else {
+            guard free.count >= missing.count else { return nil }
+            pairs = Array(zip(missing, free))
+        }
         clock += 1
         if counting {
             if clock % Self.agingPeriod == 0 { uses = uses.map { $0 / 2 } }
@@ -457,7 +474,7 @@ final class ExpertCache: @unchecked Sendable {
         }
         var jobs: [(expert: Int, slot: Int)] = []
         var evicted: [DispatchGroup] = []
-        for (e, s) in zip(missing, free) {
+        for (e, s) in pairs {
             if let g = loading[s] { evicted.append(g) }
             if let old = expertIn[s] {
                 slotOf[old] = nil
@@ -481,6 +498,9 @@ final class ExpertCache: @unchecked Sendable {
     /// On `queue`: the reads of `jobs` (under `group`) are done; slots since taken by another read stay marked.
     private func finish(_ jobs: [(expert: Int, slot: Int)], group: DispatchGroup) {
         for j in jobs where loading[j.slot] === group { loading[j.slot] = nil }
+        if slots == experts && !identityReady && loading.isEmpty && slotOf.count == experts {
+            identityReady = (0..<experts).allSatisfy { slotOf[$0] == $0 }
+        }
     }
 
     /// Off `queue`: copies the experts of `jobs` into their slots (all parts in parallel).

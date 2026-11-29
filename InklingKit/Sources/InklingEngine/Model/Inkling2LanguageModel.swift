@@ -107,22 +107,50 @@ public final class Inkling2LanguageModel: CausalLM {
     /// experts it missed, then gives every streamed layer its table for the next token.
     func turboBoundary(tables: Bool = true) {
         let moes = model.layers.map(\.moe).filter { $0.cache != nil }
-        let routes = moes.flatMap { $0.turboRoutes.flatMap { [$0.wanted, $0.used] } }
-        if !routes.isEmpty { eval(routes) }
+        var slices: [(moe: SparseMoE, count: Int)] = []
+        var flatArrays: [MLXArray] = []
         for moe in moes {
-            guard let cache = moe.cache else { continue }
-            var wanted: [Int] = [], used: [Int] = []
-            for r in moe.turboRoutes {
-                wanted += r.wanted.asArray(UInt32.self).map(Int.init)
-                used += r.used.asArray(UInt32.self).map(Int.init)
+            let n = moe.turboRoutes.count
+            if n > 0 {
+                slices.append((moe, n))
+                for r in moe.turboRoutes {
+                    flatArrays.append(r.wanted.reshaped([-1]).asType(.uint32))
+                    flatArrays.append(r.used.reshaped([-1]).asType(.uint32))
+                }
             }
             moe.turboRoutes = []
             moe.turboMisses = []
-            if !wanted.isEmpty {
-                cache.touch(wanted: wanted, used: used)
-                turboPicks += wanted.count
-                let ran = Set(used)
-                let missed = wanted.filter { !ran.contains($0) }
+        }
+        let allValues: [UInt32]
+        if !flatArrays.isEmpty {
+            let packed = concatenated(flatArrays, axis: 0)
+            eval(packed)
+            allValues = packed.asArray(UInt32.self)
+        } else {
+            allValues = []
+        }
+        var cursor = 0
+        var byMoe: [ObjectIdentifier: (wanted: [Int], used: [Int])] = [:]
+        for (moe, count) in slices {
+            let k = moe.topK
+            var wanted: [Int] = [], used: [Int] = []
+            wanted.reserveCapacity(count * k)
+            used.reserveCapacity(count * k)
+            for _ in 0..<count {
+                for j in 0..<k { wanted.append(Int(allValues[cursor + j])) }
+                cursor += k
+                for j in 0..<k { used.append(Int(allValues[cursor + j])) }
+                cursor += k
+            }
+            byMoe[ObjectIdentifier(moe)] = (wanted, used)
+        }
+        for moe in moes {
+            guard let cache = moe.cache else { continue }
+            if let pair = byMoe[ObjectIdentifier(moe)], !pair.wanted.isEmpty {
+                cache.touch(wanted: pair.wanted, used: pair.used)
+                turboPicks += pair.wanted.count
+                let ran = Set(pair.used)
+                let missed = pair.wanted.filter { !ran.contains($0) }
                 turboSkipped += missed.count
                 if !missed.isEmpty {
                     let distinct = Array(Set(missed))

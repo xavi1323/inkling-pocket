@@ -148,6 +148,11 @@ final class SparseMoE {
     var ignoreRouting = false
 
     func callAsFunction(_ x: MLXArray, onRoute: ((MLXArray) -> Void)? = nil, fast: Bool = false) -> MLXArray {
+        if let cache, cache.isIdentityResident, !ignoreRouting {
+            let (indices, weights) = route(x, fast: fast)
+            onRoute?(indices)
+            return experts(x, indices, weights, fast: fast)
+        }
         if let table = turboTable, cache != nil, !ignoreRouting, x.dim(0) * x.dim(1) == 1 {
             let inputs = [x, table.slots, table.ready]
             let r = fast && Ops.useFused ? compiledTurbo(inputs) : turboRoute(inputs)
@@ -270,7 +275,7 @@ final class SparseMoE {
     /// Routed experts' weighted sum; `indices` address `gateProj`/`upProj`/`downProj` (experts, or slots when streaming).
     func experts(_ x: MLXArray, _ indices: MLXArray, _ weights: MLXArray, fast: Bool, keepFP32: Bool = false) -> MLXArray {
         let (b, length, d) = (x.dim(0), x.dim(1), x.dim(2))
-        if fast, b * length == 1, !keepFP32 {
+        if fast, b * length <= Self.smartMaxTokens, !keepFP32 {
             return fused(x: x, expertIDs: indices, weights: weights).reshaped([b, length, d])
         }
         let routes = indices.dim(-1)
