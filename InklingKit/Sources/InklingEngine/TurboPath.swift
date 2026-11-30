@@ -26,8 +26,9 @@ public final class TurboPath: CausalLM {
     nonisolated(unsafe) static var maxTokenMiss: Float = 2.0
     /// Refresh resident-expert tables and trigger background reads every N tokens (keeps GPU pipelined between boundaries).
     static let boundaryInterval = 4
-    /// Active experts per visit in direct TurboPath (6 of 8 cuts MoE bandwidth by 25% while keeping output stable).
-    static let directTurboK = 6
+    /// Active experts per visit in direct TurboPath: 6 of 8 keeps quality rock-solid across multi-turn chats.
+    static let directTurboSlidingK = 6
+    static let directTurboGlobalK = 6
     private var stepsSinceBoundary = 0
     /// Last queued output; drained before `turboBoundary()` so pipelined GPU work never races with background slot reads.
     private var pendingOut: MLXArray?
@@ -40,7 +41,7 @@ public final class TurboPath: CausalLM {
             base.turboReset()
             return base(tokens, cache: cache, fast: true, compiled: true, lastOnly: lastOnly)
         }
-        if !redo { base.setTurboRunK(Self.directTurboK) }
+        if !redo { base.setTurboRunK(sliding: Self.directTurboSlidingK, global: Self.directTurboGlobalK) }
         if stepsSinceBoundary == 0 || stepsSinceBoundary >= Self.boundaryInterval {
             if let prev = pendingOut { eval(prev); pendingOut = nil }
             base.turboBoundary()

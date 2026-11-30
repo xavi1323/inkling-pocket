@@ -50,9 +50,12 @@ struct RootView: View {
         }
     }
 
+    @State private var columnVisibility: NavigationSplitViewVisibility = .automatic
+
     private var mainView: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columnVisibility) {
             SidebarView()
+                .navigationSplitViewColumnWidth(min: 240, ideal: 272, max: 320)
         } detail: {
             switch app.selection {
             case .chat(let id):
@@ -75,5 +78,6 @@ struct RootView: View {
                 }
             }
         }
+        .navigationSplitViewStyle(.balanced)
     }
 }

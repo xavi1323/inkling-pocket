@@ -74,20 +74,19 @@ struct AssistantReply: View {
                     ForEach(chips) { ToolChip(chip: $0) }
                 }
             }
-            ForEach(Array(AnswerSegmenter.segments(answer).enumerated()), id: \.offset) { _, segment in
+            let segments = AnswerSegmenter.segments(answer)
+            ForEach(Array(segments.enumerated()), id: \.offset) { idx, segment in
+                let isLast = idx == segments.count - 1
                 switch segment {
                 case .markdown(let text):
-                    MarkdownView(text: text)
+                    MarkdownView(text: streaming && isLast ? text + " ▍" : text)
                 case .openUI(let source, let complete):
                     OpenUIView(document: complete ? OpenUIParser.parse(source) : partial(source), onAction: { handle($0) })
                 }
             }
             if streaming && answer.isEmpty && thinking.isEmpty && chips.isEmpty {
-                HStack(spacing: 8) {
-                    ProgressView().controlSize(.small)
-                    Text("Thinking…").font(.callout).foregroundStyle(.secondary)
-                }
-                .accessibilityLabel("Writing reply")
+                ReplyLoadingSkeleton()
+                    .accessibilityLabel("Writing reply")
             }
             if !streaming && !answer.isEmpty {
                 HStack(spacing: 14) {
@@ -133,5 +132,41 @@ struct AssistantReply: View {
             return
         }
         onAction(actionMessage(action))
+    }
+}
+
+/// Animated shimmer skeleton shown while waiting for the first token of a reply.
+private struct ReplyLoadingSkeleton: View {
+    @State private var shimmer = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 7) {
+                Circle()
+                    .fill(Color.accentColor)
+                    .frame(width: 7, height: 7)
+                    .opacity(shimmer ? 1.0 : 0.3)
+                Text("Preparing reply…")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(Color(.secondarySystemFill))
+                    .frame(height: 12)
+                    .frame(maxWidth: 420)
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(Color(.secondarySystemFill))
+                    .frame(height: 12)
+                    .frame(maxWidth: 340)
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(Color(.secondarySystemFill))
+                    .frame(height: 12)
+                    .frame(maxWidth: 220)
+            }
+            .opacity(shimmer ? 0.85 : 0.35)
+        }
+        .animation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true), value: shimmer)
+        .onAppear { shimmer = true }
     }
 }

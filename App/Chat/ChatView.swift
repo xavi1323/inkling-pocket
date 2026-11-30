@@ -3,8 +3,14 @@ import InklingCore
 import PocketMemory
 
 struct ChatView: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @Bindable var session: ChatSession
     @State private var draft = ""
+
+    private var isCompact: Bool { sizeClass == .compact }
+    private var horizontalPadding: CGFloat { isCompact ? 14 : 28 }
+    private var contentMaxWidth: CGFloat { 740 }
 
     private static let starters: [(title: String, subtitle: String, prompt: String)] = [
         ("Compare iPad Air M4 vs Pro M4", "Specs table & local AI chart", "Compare iPad Air M4 vs iPad Pro M4 for running local AI models."),
@@ -21,7 +27,7 @@ struct ChatView: View {
                 conversationScroll
             }
         }
-        .overlay(alignment: .bottom) {
+        .safeAreaInset(edge: .bottom, spacing: 0) {
             ComposerBar(
                 draft: $draft,
                 effort: Binding(get: { session.chat.effort }, set: { session.chat.effort = $0 }),
@@ -31,18 +37,26 @@ struct ChatView: View {
                 send: { session.send(draft); draft = "" },
                 stop: session.stop
             )
-            .padding(.horizontal, 24)
-            .padding(.bottom, 14)
-            .frame(maxWidth: 760)
+            .frame(maxWidth: contentMaxWidth)
+            .padding(.horizontal, horizontalPadding)
+            .padding(.top, 8)
+            .padding(.bottom, isCompact ? 8 : 14)
+            .frame(maxWidth: .infinity)
         }
         .navigationTitle(session.messages.isEmpty ? "" : session.chat.title)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button("New Chat", systemImage: "square.and.pencil") { app.newChat() }
+                    .accessibilityLabel("New chat")
+            }
+        }
     }
 
     private var emptyState: some View {
         ScrollView {
-            VStack(spacing: 24) {
-                Spacer(minLength: 64)
+            VStack(spacing: isCompact ? 18 : 26) {
+                Spacer(minLength: isCompact ? 28 : 72)
 
                 VStack(spacing: 10) {
                     HStack(spacing: 6) {
@@ -56,11 +70,15 @@ struct ChatView: View {
                     .background(Color(.secondarySystemFill).opacity(0.6), in: Capsule())
 
                     Text("What can I help you explore?")
-                        .font(.title.weight(.semibold))
+                        .font(isCompact ? .title2.weight(.semibold) : .title.weight(.semibold))
                         .multilineTextAlignment(.center)
                 }
 
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 12)], spacing: 12) {
+                let columns = isCompact
+                    ? [GridItem(.flexible())]
+                    : [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
+
+                LazyVGrid(columns: columns, spacing: 12) {
                     ForEach(Self.starters, id: \.title) { item in
                         Button {
                             session.send(item.prompt)
@@ -84,11 +102,10 @@ struct ChatView: View {
                         .buttonStyle(.plain)
                     }
                 }
-                .frame(maxWidth: 680)
-
-                Color.clear.frame(height: 120)
+                .frame(maxWidth: 660)
             }
-            .padding(.horizontal, 24)
+            .padding(.horizontal, horizontalPadding)
+            .padding(.bottom, 24)
             .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
@@ -97,7 +114,7 @@ struct ChatView: View {
     private var conversationScroll: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 24) {
+                LazyVStack(alignment: .leading, spacing: isCompact ? 18 : 24) {
                     ForEach(session.messages, id: \.id) { message in
                         MessageRow(message: message, onAction: session.sendFollowUp)
                     }
@@ -108,11 +125,11 @@ struct ChatView: View {
                     if let error = session.errorMessage {
                         Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red).font(.callout)
                     }
-                    Color.clear.frame(height: 124).id("bottom")
+                    Color.clear.frame(height: 12).id("bottom")
                 }
-                .padding(.horizontal, 24)
-                .padding(.top, 20)
-                .frame(maxWidth: 740)
+                .padding(.horizontal, horizontalPadding)
+                .padding(.top, 18)
+                .frame(maxWidth: contentMaxWidth)
                 .frame(maxWidth: .infinity)
             }
             .scrollDismissesKeyboard(.interactively)

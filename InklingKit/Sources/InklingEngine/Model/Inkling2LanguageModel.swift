@@ -108,6 +108,13 @@ public final class Inkling2LanguageModel: CausalLM {
         for l in model.layers { l.moe.turboRunK = k }
     }
 
+    /// Turbo: layer-aware expert count — `slidingK` on sliding layers (20/24) and `globalK` on global layers (5, 11, 17, 23).
+    func setTurboRunK(sliding slidingK: Int, global globalK: Int) {
+        for (i, l) in model.layers.enumerated() {
+            l.moe.turboRunK = config.isSliding(i) ? slidingK : globalK
+        }
+    }
+
     /// Turbo, between tokens (no GPU work in flight): reads the last token's routing, counts uses, starts reading the
     /// experts it missed, then gives every streamed layer its table for the next token.
     func turboBoundary(tables: Bool = true) {
